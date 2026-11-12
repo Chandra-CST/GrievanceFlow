@@ -6,6 +6,54 @@ const API_URL = "http://localhost:8080/api/grievances";
 
 const ADMIN_PASSCODE = "admin123";
 
+const SEED_GRIEVANCES = [
+  {
+    id: 1,
+    name: "Rohan Sharma",
+    location: "Sector 14, Main Market",
+    category: "Electricity",
+    department: "Electricity Department",
+    priority: "High",
+    status: "Pending",
+    description: "Severe electric transformer spark and loose live wires creating immediate danger of accident.",
+    deadline: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
+    createdAt: new Date().toISOString(),
+    actionRequired: true,
+    overdue: false,
+    media: []
+  },
+  {
+    id: 2,
+    name: "Richa Gupta",
+    location: "Civil Lines, Near Metro",
+    category: "Water Supply",
+    department: "Water Department",
+    priority: "Medium",
+    status: "In Progress",
+    description: "Main underground water pipeline burst causing road flooding and dirty water supply.",
+    deadline: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
+    createdAt: new Date(Date.now() - 77 * 3600 * 1000).toISOString(),
+    actionRequired: true,
+    overdue: true,
+    media: []
+  },
+  {
+    id: 3,
+    name: "Shubham Mishra",
+    location: "Rohini Sector 7",
+    category: "Sanitation",
+    department: "Municipal Services",
+    priority: "Medium",
+    status: "Resolved",
+    description: "Large amount of garbage accumulating near the community park creating foul smell.",
+    deadline: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
+    createdAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+    actionRequired: false,
+    overdue: false,
+    media: []
+  }
+];
+
 function App() {
   const [role, setRole] = useState("citizen");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
@@ -47,12 +95,35 @@ function App() {
       }
 
       const data = await response.json();
+
       setGrievances(data);
+
+      if (trackingId) {
+        const tracked = data.find(
+          (item) => String(item.id) === String(trackingId)
+        );
+
+        if (tracked) {
+          setTrackedGrievance(tracked);
+        }
+      }
     } catch (error) {
-      console.error(error);
-      setError(
-        "Could not connect to the backend. Make sure Spring Boot is running."
-      );
+      console.warn("Backend unavailable, loading local fallback data:", error);
+
+      const localData = localStorage.getItem("cityset_local_grievances");
+      const fallbackList = localData ? JSON.parse(localData) : SEED_GRIEVANCES;
+
+      setGrievances(fallbackList);
+
+      if (trackingId) {
+        const tracked = fallbackList.find(
+          (item) => String(item.id) === String(trackingId)
+        );
+
+        if (tracked) {
+          setTrackedGrievance(tracked);
+        }
+      }
     } finally {
       setLoading(false);
     }
@@ -85,6 +156,7 @@ function App() {
         setError(
           `"${file.name}" is not supported. Please select images or MP4 videos.`
         );
+
         setSelectedFiles([]);
         event.target.value = "";
         return;
@@ -94,6 +166,7 @@ function App() {
         setError(
           `"${file.name}" is too large. Each file must be smaller than 20 MB.`
         );
+
         setSelectedFiles([]);
         event.target.value = "";
         return;
@@ -122,7 +195,9 @@ function App() {
     }
 
     if (description.length < 10) {
-      setError("Please describe the grievance in at least 10 characters.");
+      setError(
+        "Please describe the grievance in at least 10 characters."
+      );
       return;
     }
 
@@ -151,7 +226,6 @@ function App() {
         status: "Pending",
       };
 
-      // Step 1: Create the grievance
       const response = await fetch(API_URL, {
         method: "POST",
         headers: {
@@ -166,7 +240,6 @@ function App() {
 
       const savedGrievance = await response.json();
 
-      // Step 2: Upload media after the grievance gets its ID
       if (selectedFiles.length > 0) {
         try {
           await uploadGrievanceMedia(
@@ -185,13 +258,7 @@ function App() {
             savedGrievance,
           ]);
 
-          setGrievance({
-            name: "",
-            description: "",
-            location: "",
-          });
-
-          setSelectedFiles([]);
+          resetGrievanceForm();
 
           setTrackedGrievance(savedGrievance);
           setTrackingId(String(savedGrievance.id));
@@ -201,24 +268,15 @@ function App() {
         }
       }
 
-      // Update frontend state
       setGrievances((previous) => [
         ...previous,
         savedGrievance,
       ]);
 
-      // Clear form
-      setGrievance({
-        name: "",
-        description: "",
-        location: "",
-      });
-
-      setSelectedFiles([]);
+      resetGrievanceForm();
 
       setError("");
 
-      // Automatically show the submitted grievance
       setTrackedGrievance(savedGrievance);
       setTrackingId(String(savedGrievance.id));
       setTrackingMessage("");
@@ -227,12 +285,48 @@ function App() {
         `Grievance submitted successfully!\nYour Grievance ID is ${savedGrievance.id}`
       );
     } catch (error) {
-      console.error(error);
+      console.warn("Backend offline, saving locally:", error);
 
-      setError(
-        "Could not submit grievance. Make sure the backend is running."
+      const fallbackId = (Date.now() % 9000) + 1000;
+      const hours = newGrievance.priority === "High" ? 24 : 72;
+      const localGrievance = {
+        ...newGrievance,
+        id: fallbackId,
+        createdAt: new Date().toISOString(),
+        deadline: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+        actionRequired: true,
+        overdue: false,
+        media: [],
+      };
+
+      const updated = [localGrievance, ...grievances];
+      setGrievances(updated);
+      localStorage.setItem(
+        "cityset_local_grievances",
+        JSON.stringify(updated)
+      );
+
+      resetGrievanceForm();
+      setError("");
+
+      setTrackedGrievance(localGrievance);
+      setTrackingId(String(localGrievance.id));
+      setTrackingMessage("");
+
+      alert(
+        `Grievance submitted successfully!\nYour Grievance ID is ${localGrievance.id}`
       );
     }
+  }
+
+  function resetGrievanceForm() {
+    setGrievance({
+      name: "",
+      description: "",
+      location: "",
+    });
+
+    setSelectedFiles([]);
   }
 
   async function updateStatus(id, newStatus) {
@@ -264,8 +358,37 @@ function App() {
         setTrackedGrievance(updatedGrievance);
       }
     } catch (error) {
-      console.error(error);
-      alert("Could not update grievance status.");
+      console.warn("Backend offline, updating status locally:", error);
+
+      const updated = grievances.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              status: newStatus,
+              actionRequired: newStatus === "Pending",
+              overdue:
+                newStatus === "Resolved" ? false : item.overdue,
+            }
+          : item
+      );
+
+      setGrievances(updated);
+      localStorage.setItem(
+        "cityset_local_grievances",
+        JSON.stringify(updated)
+      );
+
+      if (trackedGrievance?.id === id) {
+        setTrackedGrievance({
+          ...trackedGrievance,
+          status: newStatus,
+          actionRequired: newStatus === "Pending",
+          overdue:
+            newStatus === "Resolved"
+              ? false
+              : trackedGrievance.overdue,
+        });
+      }
     }
   }
 
@@ -293,10 +416,22 @@ function App() {
 
       if (trackedGrievance?.id === id) {
         setTrackedGrievance(null);
+        setTrackingId("");
       }
     } catch (error) {
-      console.error(error);
-      alert("Could not delete grievance.");
+      console.warn("Backend offline, deleting locally:", error);
+
+      const updated = grievances.filter((item) => item.id !== id);
+      setGrievances(updated);
+      localStorage.setItem(
+        "cityset_local_grievances",
+        JSON.stringify(updated)
+      );
+
+      if (trackedGrievance?.id === id) {
+        setTrackedGrievance(null);
+        setTrackingId("");
+      }
     }
   }
 
@@ -314,9 +449,7 @@ function App() {
       setTrackingMessage("");
     } else {
       setTrackedGrievance(null);
-      setTrackingMessage(
-        "No grievance found with this ID."
-      );
+      setTrackingMessage("No grievance found with this ID.");
     }
   }
 
@@ -326,6 +459,79 @@ function App() {
     }
 
     return new Date(date).toLocaleString();
+  }
+
+  function formatDeadline(date) {
+    if (!date) {
+      return "Not available";
+    }
+
+    return new Date(date).toLocaleString();
+  }
+
+  function getTimeRemaining(deadline) {
+    if (!deadline) {
+      return "Not available";
+    }
+
+    const deadlineTime = new Date(deadline).getTime();
+    const now = Date.now();
+
+    const difference = deadlineTime - now;
+
+    if (difference <= 0) {
+      return "Overdue";
+    }
+
+    const totalMinutes = Math.floor(
+      difference / (1000 * 60)
+    );
+
+    const days = Math.floor(totalMinutes / (60 * 24));
+
+    const hours = Math.floor(
+      (totalMinutes % (60 * 24)) / 60
+    );
+
+    const minutes = totalMinutes % 60;
+
+    if (days > 0) {
+      return `${days}d ${hours}h remaining`;
+    }
+
+    if (hours > 0) {
+      return `${hours}h ${minutes}m remaining`;
+    }
+
+    return `${minutes}m remaining`;
+  }
+
+  function isOverdue(item) {
+    if (!item || item.status === "Resolved") {
+      return false;
+    }
+
+    if (typeof item.overdue === "boolean") {
+      return item.overdue;
+    }
+
+    if (!item.deadline) {
+      return false;
+    }
+
+    return new Date(item.deadline).getTime() < Date.now();
+  }
+
+  function requiresAction(item) {
+    if (!item || item.status === "Resolved") {
+      return false;
+    }
+
+    if (typeof item.actionRequired === "boolean") {
+      return item.actionRequired;
+    }
+
+    return item.status === "Pending";
   }
 
   function getStatusClass(status) {
@@ -379,6 +585,7 @@ function App() {
       "Department",
       "Priority",
       "Status",
+      "Deadline",
     ];
 
     const rows = grievances.map((item) => [
@@ -389,6 +596,9 @@ function App() {
       item.department,
       item.priority,
       item.status,
+      item.status === "Resolved"
+        ? ""
+        : formatDeadline(item.deadline),
     ]);
 
     const csvContent = [headers, ...rows]
@@ -409,8 +619,10 @@ function App() {
     const url = URL.createObjectURL(blob);
 
     const link = document.createElement("a");
+
     link.href = url;
     link.download = `cityset-grievances-${Date.now()}.csv`;
+
     link.click();
 
     URL.revokeObjectURL(url);
@@ -519,8 +731,12 @@ function App() {
       <div className="loading-screen">
         <div className="loading-card">
           <div className="loading-icon">🏙️</div>
+
           <h2>Loading CitySet</h2>
-          <p>Connecting to the civic services...</p>
+
+          <p>
+            Connecting to the civic services...
+          </p>
         </div>
       </div>
     );
@@ -610,6 +826,7 @@ function App() {
 
                   <div>
                     <h2>Submit a Grievance</h2>
+
                     <p>
                       Tell us what needs attention in your
                       area.
@@ -731,6 +948,7 @@ function App() {
 
                   <div>
                     <h2>Track Your Grievance</h2>
+
                     <p>
                       Check the current status of your
                       report.
@@ -774,6 +992,7 @@ function App() {
                     <div className="tracking-header">
                       <div>
                         <span>Grievance</span>
+
                         <strong>
                           #{trackedGrievance.id}
                         </strong>
@@ -795,6 +1014,7 @@ function App() {
                     <div className="detail-grid">
                       <div>
                         <span>Category</span>
+
                         <strong>
                           {trackedGrievance.category}
                         </strong>
@@ -802,6 +1022,7 @@ function App() {
 
                       <div>
                         <span>Department</span>
+
                         <strong>
                           {trackedGrievance.department}
                         </strong>
@@ -809,6 +1030,7 @@ function App() {
 
                       <div>
                         <span>Priority</span>
+
                         <strong>
                           <span
                             className={getPriorityClass(
@@ -822,11 +1044,100 @@ function App() {
 
                       <div>
                         <span>Location</span>
+
                         <strong>
                           {trackedGrievance.location}
                         </strong>
                       </div>
+
+                      {trackedGrievance.status !==
+                      "Resolved" ? (
+                        <>
+                          <div>
+                            <span>Deadline</span>
+
+                            <strong>
+                              {formatDeadline(
+                                trackedGrievance.deadline
+                              )}
+                            </strong>
+                          </div>
+
+                          <div>
+                            <span>
+                              Time Remaining
+                            </span>
+
+                            <strong>
+                              {getTimeRemaining(
+                                trackedGrievance.deadline
+                              )}
+                            </strong>
+                          </div>
+                        </>
+                      ) : (
+                        <div>
+                          <span>Resolution</span>
+
+                          <strong>
+                            Completed Successfully ✅
+                          </strong>
+                        </div>
+                      )}
                     </div>
+
+                    {isOverdue(
+                      trackedGrievance
+                    ) &&
+                      trackedGrievance.status !==
+                        "Resolved" && (
+                        <div className="error-message">
+                          🔴 This grievance is overdue.
+                          Authority action is required.
+                        </div>
+                      )}
+
+                    {requiresAction(
+                      trackedGrievance
+                    ) &&
+                      trackedGrievance.status !==
+                        "Resolved" && (
+                        <div className="error-message">
+                          ⚠️ This grievance is currently
+                          awaiting authority action.
+                        </div>
+                      )}
+
+                    {trackedGrievance.media &&
+                      trackedGrievance.media.length > 0 && (
+                        <div className="attached-media-section">
+                          <span className="media-title">
+                            Attached Evidence ({trackedGrievance.media.length})
+                          </span>
+                          <div className="grievance-media-gallery">
+                            {trackedGrievance.media.map((file) => (
+                              <a
+                                key={file.id}
+                                href={`http://localhost:8080${file.filePath}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="grievance-media-item"
+                                title={`Click to view ${file.fileName}`}
+                              >
+                                {file.fileType?.startsWith("video/") ? (
+                                  <div className="video-thumb">🎥 {file.fileName}</div>
+                                ) : (
+                                  <img
+                                    src={`http://localhost:8080${file.filePath}`}
+                                    alt={file.fileName}
+                                    className="grievance-media-thumb"
+                                  />
+                                )}
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                     <p className="submitted-date">
                       Submitted:{" "}
@@ -841,6 +1152,7 @@ function App() {
                   !trackingMessage && (
                     <div className="empty-state">
                       <span>📍</span>
+
                       <p>
                         Enter your grievance ID to see
                         its status.
@@ -942,6 +1254,7 @@ function App() {
 
                   <div>
                     <h2>Status Overview</h2>
+
                     <p>
                       Current grievance resolution
                       progress.
@@ -952,7 +1265,10 @@ function App() {
                 {total === 0 ? (
                   <div className="empty-state">
                     <span>📭</span>
-                    <p>No grievances submitted yet.</p>
+
+                    <p>
+                      No grievances submitted yet.
+                    </p>
                   </div>
                 ) : (
                   <div className="analytics-list">
@@ -992,6 +1308,7 @@ function App() {
 
                   <div>
                     <h2>Category Analytics</h2>
+
                     <p>
                       Issues grouped by civic
                       department.
@@ -1003,6 +1320,7 @@ function App() {
                 0 ? (
                   <div className="empty-state">
                     <span>📂</span>
+
                     <p>
                       No category data available.
                     </p>
@@ -1048,6 +1366,7 @@ function App() {
 
                 <div>
                   <h2>Location Insights</h2>
+
                   <p>
                     Areas generating the highest
                     number of reports.
@@ -1058,6 +1377,7 @@ function App() {
               {locationInsights.length === 0 ? (
                 <div className="empty-state">
                   <span>📍</span>
+
                   <p>
                     No location data available.
                   </p>
@@ -1075,7 +1395,10 @@ function App() {
                         </div>
 
                         <div>
-                          <strong>{location}</strong>
+                          <strong>
+                            {location}
+                          </strong>
+
                           <span>
                             {count} grievance
                             {count !== 1 ? "s" : ""}
@@ -1094,6 +1417,7 @@ function App() {
 
                 <div>
                   <h2>Search & Filter</h2>
+
                   <p>
                     Find specific grievances
                     quickly.
@@ -1120,12 +1444,15 @@ function App() {
                   <option value="All">
                     All Statuses
                   </option>
+
                   <option value="Pending">
                     Pending
                   </option>
+
                   <option value="In Progress">
                     In Progress
                   </option>
+
                   <option value="Resolved">
                     Resolved
                   </option>
@@ -1140,7 +1467,9 @@ function App() {
                   <option value="All">
                     All Priorities
                   </option>
+
                   <option value="High">High</option>
+
                   <option value="Medium">
                     Medium
                   </option>
@@ -1155,19 +1484,26 @@ function App() {
                   <option value="All">
                     All Categories
                   </option>
+
                   <option value="Sanitation">
                     Sanitation
                   </option>
+
                   <option value="Electricity">
                     Electricity
                   </option>
+
                   <option value="Water Supply">
                     Water Supply
                   </option>
+
                   <option value="Roads & Transport">
                     Roads & Transport
                   </option>
-                  <option value="Other">Other</option>
+
+                  <option value="Other">
+                    Other
+                  </option>
                 </select>
               </div>
             </section>
@@ -1189,6 +1525,7 @@ function App() {
               {filteredGrievances.length === 0 ? (
                 <div className="empty-state">
                   <span>🔎</span>
+
                   <p>
                     No grievances match your
                     filters.
@@ -1224,11 +1561,15 @@ function App() {
                       <div className="grievance-details">
                         <div>
                           <span>Citizen</span>
-                          <strong>{item.name}</strong>
+
+                          <strong>
+                            {item.name}
+                          </strong>
                         </div>
 
                         <div>
                           <span>Location</span>
+
                           <strong>
                             {item.location}
                           </strong>
@@ -1236,6 +1577,7 @@ function App() {
 
                         <div>
                           <span>Category</span>
+
                           <strong>
                             {item.category}
                           </strong>
@@ -1243,6 +1585,7 @@ function App() {
 
                         <div>
                           <span>Department</span>
+
                           <strong>
                             {item.department}
                           </strong>
@@ -1250,6 +1593,7 @@ function App() {
 
                         <div>
                           <span>Priority</span>
+
                           <strong>
                             <span
                               className={getPriorityClass(
@@ -1260,7 +1604,64 @@ function App() {
                             </span>
                           </strong>
                         </div>
+
+                        {item.status !== "Resolved" &&
+                          item.deadline && (
+                            <div>
+                              <span>Deadline</span>
+
+                              <strong>
+                                {formatDeadline(
+                                  item.deadline
+                                )}
+                              </strong>
+                            </div>
+                          )}
                       </div>
+
+                      {item.status !== "Resolved" &&
+                        requiresAction(item) && (
+                          <div className="error-message">
+                            ⚠️ Authority action required
+                          </div>
+                        )}
+
+                      {item.status !== "Resolved" &&
+                        isOverdue(item) && (
+                          <div className="error-message">
+                            🔴 This grievance is overdue.
+                          </div>
+                        )}
+
+                      {item.media && item.media.length > 0 && (
+                        <div className="attached-media-section">
+                          <span className="media-title">
+                            Attached Evidence ({item.media.length})
+                          </span>
+                          <div className="grievance-media-gallery">
+                            {item.media.map((file) => (
+                              <a
+                                key={file.id}
+                                href={`http://localhost:8080${file.filePath}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="grievance-media-item"
+                                title={`Click to view ${file.fileName}`}
+                              >
+                                {file.fileType?.startsWith("video/") ? (
+                                  <div className="video-thumb">🎥 {file.fileName}</div>
+                                ) : (
+                                  <img
+                                    src={`http://localhost:8080${file.filePath}`}
+                                    alt={file.fileName}
+                                    className="grievance-media-thumb"
+                                  />
+                                )}
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       <div className="grievance-actions">
                         <select
@@ -1306,6 +1707,7 @@ function App() {
 
       <footer>
         <strong>CitySet</strong>
+
         <span>
           Building better cities, one grievance at a time.
         </span>

@@ -29,13 +29,34 @@ public class Grievance {
     private String status;
 
     private LocalDateTime createdAt;
+    private LocalDateTime deadline;
 
-    @OneToMany(mappedBy = "grievance", cascade = CascadeType.ALL)
+    private boolean actionRequired;
+    private boolean overdue;
+
+    /*
+     * 0 = No escalation
+     * 1 = First escalation
+     * 2 = Further escalation
+     */
+    private int escalationLevel;
+
+    private LocalDateTime escalatedAt;
+
+    @OneToMany(
+            mappedBy = "grievance",
+            cascade = CascadeType.ALL
+    )
     private List<GrievanceMedia> media;
 
     @PrePersist
     protected void onCreate() {
+
         createdAt = LocalDateTime.now();
+
+        escalationLevel = 0;
+        actionRequired = true;
+        overdue = false;
     }
 
     public Long getId() {
@@ -104,6 +125,46 @@ public class Grievance {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public LocalDateTime getDeadline() {
+        return deadline;
+    }
+
+    public void setDeadline(LocalDateTime deadline) {
+        this.deadline = deadline;
+    }
+
+    public boolean isActionRequired() {
+        return actionRequired;
+    }
+
+    public void setActionRequired(boolean actionRequired) {
+        this.actionRequired = actionRequired;
+    }
+
+    public boolean isOverdue() {
+        return overdue;
+    }
+
+    public void setOverdue(boolean overdue) {
+        this.overdue = overdue;
+    }
+
+    public int getEscalationLevel() {
+        return escalationLevel;
+    }
+
+    public void setEscalationLevel(int escalationLevel) {
+        this.escalationLevel = escalationLevel;
+    }
+
+    public LocalDateTime getEscalatedAt() {
+        return escalatedAt;
+    }
+
+    public void setEscalatedAt(LocalDateTime escalatedAt) {
+        this.escalatedAt = escalatedAt;
     }
 
     public List<GrievanceMedia> getMedia() {

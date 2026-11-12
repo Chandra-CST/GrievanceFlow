@@ -20,6 +20,106 @@ function AdminDashboard({
   deleteGrievance,
   exportToCSV,
 }) {
+  function isOverdue(item) {
+    if (item.status === "Resolved") {
+      return false;
+    }
+
+    if (item.overdue === true) {
+      return true;
+    }
+
+    if (!item.deadline) {
+      return false;
+    }
+
+    return new Date(item.deadline).getTime() < new Date().getTime();
+  }
+
+  const actionRequiredCount = filteredGrievances.filter(
+    (item) =>
+      item.actionRequired &&
+      item.status !== "Resolved"
+  ).length;
+
+  const overdueCount = filteredGrievances.filter(
+    (item) => isOverdue(item)
+  ).length;
+
+  function formatDeadline(deadline) {
+    if (!deadline) {
+      return "No deadline";
+    }
+
+    return new Date(deadline).toLocaleString();
+  }
+
+  function getTimeRemaining(deadline) {
+    if (!deadline) {
+      return "";
+    }
+
+    const difference =
+      new Date(deadline).getTime() -
+      new Date().getTime();
+
+    if (difference <= 0) {
+      return "Overdue";
+    }
+
+    const totalMinutes = Math.floor(
+      difference / (1000 * 60)
+    );
+
+    const days = Math.floor(
+      totalMinutes / (60 * 24)
+    );
+
+    const hours = Math.floor(
+      (totalMinutes % (60 * 24)) / 60
+    );
+
+    const minutes = totalMinutes % 60;
+
+    if (days > 0) {
+      return `${days}d ${hours}h remaining`;
+    }
+
+    if (hours > 0) {
+      return `${hours}h ${minutes}m remaining`;
+    }
+
+    return `${minutes}m remaining`;
+  }
+
+  function getPriorityClass(priority) {
+    if (priority === "Critical") {
+      return "badge critical";
+    }
+
+    if (priority === "High") {
+      return "badge high";
+    }
+
+    if (priority === "Medium") {
+      return "badge medium";
+    }
+
+    return "badge low";
+  }
+
+  function getStatusClass(status) {
+    if (status === "Resolved") {
+      return "badge resolved";
+    }
+
+    if (status === "In Progress") {
+      return "badge progress";
+    }
+
+    return "badge pending";
+  }
+
   return (
     <>
       <section>
@@ -50,6 +150,16 @@ function AdminDashboard({
           <p>{highPriority}</p>
         </div>
 
+        <div>
+          <h3>Action Required</h3>
+          <p>{actionRequiredCount}</p>
+        </div>
+
+        <div>
+          <h3>Overdue</h3>
+          <p>{overdueCount}</p>
+        </div>
+
         <button
           type="button"
           onClick={exportToCSV}
@@ -57,6 +167,49 @@ function AdminDashboard({
         >
           Export CSV
         </button>
+      </section>
+
+      <section>
+        <h2>Authority Action Queue</h2>
+
+        {overdueCount > 0 && (
+          <div className="authority-alert overdue-alert">
+            <strong>
+              🚨 {overdueCount} overdue grievance
+              {overdueCount !== 1 ? "s" : ""}
+            </strong>
+
+            <p>
+              Immediate authority action is required.
+            </p>
+          </div>
+        )}
+
+        {actionRequiredCount > 0 && (
+          <div className="authority-alert action-alert">
+            <strong>
+              ⚠️ {actionRequiredCount} grievance
+              {actionRequiredCount !== 1 ? "s" : ""} require action
+            </strong>
+
+            <p>
+              These grievances are waiting for authority attention.
+            </p>
+          </div>
+        )}
+
+        {actionRequiredCount === 0 &&
+          overdueCount === 0 && (
+            <div className="authority-alert clear-alert">
+              <strong>
+                ✓ No pending authority actions
+              </strong>
+
+              <p>
+                All current grievances are being handled within their workflow.
+              </p>
+            </div>
+          )}
       </section>
 
       <section>
@@ -181,8 +334,10 @@ function AdminDashboard({
           }
         >
           <option value="All">All Priorities</option>
+          <option value="Critical">Critical</option>
           <option value="High">High</option>
           <option value="Medium">Medium</option>
+          <option value="Low">Low</option>
         </select>
 
         <select
@@ -230,11 +385,9 @@ function AdminDashboard({
               <p>
                 Priority:{" "}
                 <span
-                  className={
-                    item.priority === "High"
-                      ? "badge high"
-                      : "badge medium"
-                  }
+                  className={getPriorityClass(
+                    item.priority
+                  )}
                 >
                   {item.priority}
                 </span>
@@ -243,17 +396,43 @@ function AdminDashboard({
               <p>
                 Status:{" "}
                 <span
-                  className={
-                    item.status === "Resolved"
-                      ? "badge resolved"
-                      : item.status === "In Progress"
-                      ? "badge progress"
-                      : "badge pending"
-                  }
+                  className={getStatusClass(
+                    item.status
+                  )}
                 >
                   {item.status}
                 </span>
               </p>
+
+              {item.deadline && (
+                <div className="accountability-info">
+                  <p>
+                    <strong>SLA Deadline:</strong>{" "}
+                    {formatDeadline(item.deadline)}
+                  </p>
+
+                  <p>
+                    <strong>Time:</strong>{" "}
+                    {getTimeRemaining(item.deadline)}
+                  </p>
+                </div>
+              )}
+
+              {item.actionRequired &&
+                item.status !== "Resolved" && (
+                  <div className="action-required">
+                    🚨 <strong>ACTION REQUIRED</strong>
+                  </div>
+                )}
+
+              {isOverdue(item) && (
+                <div className="overdue-flag">
+                  🔴 <strong>OVERDUE</strong>
+                  <p>
+                    Deadline has been crossed. Immediate authority action is required.
+                  </p>
+                </div>
+              )}
 
               <select
                 value={item.status}

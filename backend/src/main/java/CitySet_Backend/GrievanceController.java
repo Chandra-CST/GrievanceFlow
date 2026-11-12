@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -30,8 +31,7 @@ public class GrievanceController {
     private final GrievanceRepository grievanceRepository;
     private final GrievanceMediaRepository grievanceMediaRepository;
 
-    private final Path uploadDirectory =
-            Paths.get("uploads");
+    private final Path uploadDirectory = Paths.get("uploads");
 
     public GrievanceController(
             GrievanceRepository grievanceRepository,
@@ -50,12 +50,34 @@ public class GrievanceController {
 
     @GetMapping
     public List<Grievance> getAllGrievances() {
+
+        updateDeadlinesAndOverdueStatus();
+
         return grievanceRepository.findAll();
     }
 
     @PostMapping
     public Grievance createGrievance(
             @RequestBody Grievance grievance) {
+
+        LocalDateTime now = LocalDateTime.now();
+
+        grievance.setCreatedAt(now);
+
+        int deadlineHours = getDeadlineHours(
+                grievance.getPriority());
+
+        grievance.setDeadline(
+                now.plusHours(deadlineHours));
+
+        if (grievance.getStatus() == null
+                || grievance.getStatus().isBlank()) {
+
+            grievance.setStatus("Pending");
+        }
+
+        grievance.setActionRequired(true);
+        grievance.setOverdue(false);
 
         return grievanceRepository.save(grievance);
     }
@@ -76,12 +98,16 @@ public class GrievanceController {
                                     "Grievance not found"));
 
             if (files == null || files.length == 0) {
-                return ResponseEntity.badRequest()
+
+                return ResponseEntity
+                        .badRequest()
                         .body("No files were uploaded.");
             }
 
             if (files.length > 3) {
-                return ResponseEntity.badRequest()
+
+                return ResponseEntity
+                        .badRequest()
                         .body("Maximum 3 files are allowed.");
             }
 
@@ -93,19 +119,22 @@ public class GrievanceController {
 
                 String contentType = file.getContentType();
 
-                if (contentType == null ||
-                        (!contentType.startsWith("image/")
+                if (contentType == null
+                        || (!contentType.startsWith("image/")
                         && !contentType.equals("video/mp4"))) {
 
-                    return ResponseEntity.badRequest()
+                    return ResponseEntity
+                            .badRequest()
                             .body(
-                                "Only images and MP4 videos are allowed.");
+                                    "Only images and MP4 videos are allowed.");
                 }
 
                 if (file.getSize() > 20 * 1024 * 1024) {
-                    return ResponseEntity.badRequest()
+
+                    return ResponseEntity
+                            .badRequest()
                             .body(
-                                "Each file must be smaller than 20 MB.");
+                                    "Each file must be smaller than 20 MB.");
                 }
 
                 String originalFileName =
@@ -129,8 +158,10 @@ public class GrievanceController {
 
                 media.setFileName(originalFileName);
                 media.setFileType(contentType);
+
                 media.setFilePath(
                         "/uploads/" + safeFileName);
+
                 media.setGrievance(grievance);
 
                 grievanceMediaRepository.save(media);
@@ -144,7 +175,8 @@ public class GrievanceController {
 
             return ResponseEntity
                     .status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Failed to save uploaded files.");
+                    .body(
+                            "Failed to save uploaded files.");
         }
     }
 
@@ -169,6 +201,42 @@ public class GrievanceController {
 
         grievance.setStatus(status);
 
+        /*
+         * If authority starts working on the grievance,
+         * it is no longer waiting for initial action.
+         */
+        if ("In Progress".equalsIgnoreCase(status)) {
+
+            grievance.setActionRequired(false);
+        }
+
+        /*
+         * Resolved grievances are completely finished.
+         */
+        if ("Resolved".equalsIgnoreCase(status)) {
+
+            grievance.setActionRequired(false);
+            grievance.setOverdue(false);
+        }
+
+        /*
+         * Pending grievances require authority action.
+         */
+        if ("Pending".equalsIgnoreCase(status)) {
+
+            grievance.setActionRequired(true);
+
+            if (grievance.getDeadline() != null
+                    && LocalDateTime.now()
+                    .isAfter(grievance.getDeadline())) {
+
+                grievance.setOverdue(true);
+            } else {
+
+                grievance.setOverdue(false);
+            }
+        }
+
         return grievanceRepository.save(grievance);
     }
 
@@ -179,15 +247,168 @@ public class GrievanceController {
         grievanceRepository.deleteById(id);
     }
 
-    private String sanitizeFileName(String fileName) {
+    /*
+     * SLA rules.
+     */
+    private int getDeadlineHours(String priority) {
 
-        if (fileName == null || fileName.isBlank()) {
+        if (priority == null) {
+            return 168;
+        }
+
+        switch (priority.toLowerCase()) {
+
+            case "critical":
+                return 6;
+
+            case "high":
+                return 24;
+
+            case "medium":
+                return 72;
+
+            case "low":
+                return 168;
+
+            default:
+                return 168;
+        }
+    }
+
+    /*
+     * Updates deadlines and overdue status for ALL grievances.
+     *
+     * This also handles old grievances that were created
+     * before the deadline feature existed.
+     */
+    private void updateDeadlinesAndOverdueStatus() {
+
+        List<Grievance> grievances =
+                grievanceRepository.findAll();
+
+        LocalDateTime now =
+                LocalDateTime.now();
+
+        boolean changesMade = false;
+
+        for (Grievance grievance : grievances) {
+
+            /*
+             * OLD GRIEVANCE:
+             * If it has no deadline, create one using its
+             * original creation time and priority.
+             */
+            if (grievance.getDeadline() == null
+                    && grievance.getCreatedAt() != null) {
+
+                int deadlineHours =
+                        getDeadlineHours(
+                                grievance.getPriority());
+
+                grievance.setDeadline(
+                        grievance.getCreatedAt()
+                                .plusHours(deadlineHours));
+
+                changesMade = true;
+            }
+
+            /*
+             * Resolved grievances are always considered complete.
+             */
+            if ("Resolved".equalsIgnoreCase(
+                    grievance.getStatus())) {
+
+                if (grievance.isOverdue()) {
+                    grievance.setOverdue(false);
+                    changesMade = true;
+                }
+
+                if (grievance.isActionRequired()) {
+                    grievance.setActionRequired(false);
+                    changesMade = true;
+                }
+
+                continue;
+            }
+
+            /*
+             * In Progress grievances are already being handled.
+             */
+            if ("In Progress".equalsIgnoreCase(
+                    grievance.getStatus())) {
+
+                if (grievance.isActionRequired()) {
+                    grievance.setActionRequired(false);
+                    changesMade = true;
+                }
+            }
+
+            /*
+             * Pending grievances require authority action.
+             */
+            if ("Pending".equalsIgnoreCase(
+                    grievance.getStatus())) {
+
+                if (!grievance.isActionRequired()) {
+                    grievance.setActionRequired(true);
+                    changesMade = true;
+                }
+            }
+
+            /*
+             * Determine whether the deadline has been crossed.
+             */
+            if (grievance.getDeadline() != null) {
+
+                boolean shouldBeOverdue =
+                        now.isAfter(
+                                grievance.getDeadline());
+
+                if (grievance.isOverdue()
+                        != shouldBeOverdue) {
+
+                    grievance.setOverdue(
+                            shouldBeOverdue);
+
+                    changesMade = true;
+                }
+
+                /*
+                 * If a non-resolved grievance is overdue,
+                 * authority action is required.
+                 */
+                if (shouldBeOverdue
+                        && !grievance.isActionRequired()) {
+
+                    grievance.setActionRequired(true);
+
+                    changesMade = true;
+                }
+            }
+        }
+
+        /*
+         * Only write to MySQL if something actually changed.
+         */
+        if (changesMade) {
+            grievanceRepository.saveAll(grievances);
+        }
+    }
+
+    private String sanitizeFileName(
+            String fileName) {
+
+        if (fileName == null
+                || fileName.isBlank()) {
+
             return "uploaded-file";
         }
 
         return Paths.get(fileName)
                 .getFileName()
                 .toString()
-                .replaceAll("[^a-zA-Z0-9._-]", "_");
+                .replaceAll(
+                        "[^a-zA-Z0-9._-]",
+                        "_");
     }
 }

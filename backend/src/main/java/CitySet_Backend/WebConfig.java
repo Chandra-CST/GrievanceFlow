@@ -20,6 +20,10 @@ public class WebConfig implements WebMvcConfigurer {
                         .toUri()
                         .toString();
 
+        if (!uploadLocation.endsWith("/")) {
+            uploadLocation += "/";
+        }
+
         registry.addResourceHandler("/uploads/**")
                 .addResourceLocations(uploadLocation);
     }
